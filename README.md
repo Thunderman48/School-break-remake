@@ -1,2 +1,106 @@
 # School-break-remake
 넥스트랩 2025의 학교 탈출의 2026 리메이크
+
+### ▶ [지금 플레이 / Play now](https://thunderman48.github.io/School-break-remake/)
+
+원작 / Original: [Thunderman48/SchoolBreak](https://github.com/Thunderman48/SchoolBreak)
+
+---
+
+## 한국어
+
+### 소개
+인천원당고등학교 2025 동아리 NEXTLAB의 게임 **학교탈출 (SchoolBreak)** 을 웹 브라우저에서 실행되도록 다시 만든 버전입니다. 원작은 Python(pygame)으로 만들어졌고, 이 리메이크는 HTML + JavaScript로 만들어져 GitHub Pages에서 바로 플레이할 수 있습니다.
+
+### 조작
+- 마우스(또는 손가락) 위치가 곧 캐릭터 위치입니다. 장애물과 선생님, 로봇을 피해 출구까지 이동하세요.
+- 클릭(탭)으로 메뉴 선택, 컷신 넘기기, 재도전을 합니다.
+- ESC 또는 QUIT: 타이틀 화면으로 돌아갑니다.
+
+### 원작과 달라진 점
+- 브라우저 창 크기에 맞게 화면이 16:9 비율로 확대/축소됩니다.
+- 터치스크린(휴대폰, 태블릿)을 지원합니다.
+- 원작의 버그 3가지를 고쳤습니다.
+  1. 게임을 클리어한 뒤 새로 시작하면 체크포인트(8스테이지), 적 위치, 5스테이지 배경이 초기화되지 않던 문제
+  2. 2스테이지 학생이 왼쪽으로 걸을 때도 오른쪽을 보던 문제
+  3. 엔딩 크레딧에서 "Dog" 앞 빈 줄이 빠져 있던 문제 (쉼표 누락)
+
+### 로컬에서 실행하기
+브라우저 보안 정책 때문에 `index.html`을 파일로 직접 열면 실행되지 않습니다. 저장소 폴더에서 간단한 웹 서버를 실행하세요.
+```
+python3 -m http.server 8000
+```
+그런 다음 브라우저에서 <http://localhost:8000> 을 엽니다.
+
+### 폴더 구조
+```
+index.html          게임 페이지
+css/style.css       화면 맞춤 스타일
+js/main.js          게임 루프, 입력, 화면 상태
+js/entities.js      적 (학생, 선생님, 거미 로봇)
+js/stages.js        스테이지 데이터 (좌표, 출구, 크레딧)
+js/geometry.js      pygame과 같은 방식의 충돌 판정
+js/assets.js        이미지/글꼴 불러오기, 크기 조절
+assets/backgrounds  스테이지 배경
+assets/characters   플레이어, 학생, 선생님, 거미 로봇
+assets/objects      책상, 의자, 쓰레기, 물웅덩이, 레이저, 해치
+assets/cutscenes    컷신
+assets/deaths       게임 오버 화면
+assets/ui           타이틀 화면
+assets/fonts        글꼴 (GPL, 아래 참고)
+assets/unused       원작에 있었지만 사용되지 않은 이미지
+reference/main.py   원작 코드 (참고용, 수정하지 않음)
+```
+
+### 라이선스
+MIT 라이선스(`LICENSE`)를 따릅니다. 단, `assets/fonts/freesansbold.ttf`는 GNU GPL을 따르며 MIT 라이선스 대상이 아닙니다 (`assets/fonts/README.md` 참고).
+
+---
+
+## English
+
+### About
+A web remake of **SchoolBreak (학교탈출)**, a game by NEXTLAB, a 2025 club at Incheon Wondang High School. The original was written in Python (pygame); this remake is HTML + JavaScript and runs directly on GitHub Pages.
+
+### Controls
+- The character is wherever your mouse (or finger) is. Dodge obstacles, teachers and robots and reach the exit.
+- Click (or tap) to choose menu items, skip cutscenes and retry.
+- ESC or QUIT: back to the title screen.
+
+### Changes from the original
+- The screen scales to fit the browser window at 16:9.
+- Touchscreens (phones, tablets) are supported.
+- Three bugs from the original are fixed:
+  1. Starting a new game after finishing one kept the old checkpoint (stage 8), enemy positions and stage 5 background.
+  2. Stage 2 students faced right even while walking left.
+  3. The blank line before "Dog" in the ending credits was missing (missing comma).
+
+### Running locally
+Opening `index.html` directly as a file does not work because of browser security rules. Start a simple web server in the repository folder:
+```
+python3 -m http.server 8000
+```
+Then open <http://localhost:8000> in your browser.
+
+### Folder layout
+```
+index.html          the game page
+css/style.css       fit-to-window styles
+js/main.js          game loop, input, screen states
+js/entities.js      enemies (students, teachers, spider robots)
+js/stages.js        stage data (positions, exits, credits)
+js/geometry.js      pygame-style collision checks
+js/assets.js        image/font loading and resizing
+assets/backgrounds  stage backgrounds
+assets/characters   player, students, teachers, spider robots
+assets/objects      tables, chairs, trash, puddles, laser, hatch
+assets/cutscenes    cutscenes
+assets/deaths       game over screens
+assets/ui           title screen
+assets/fonts        font (GPL, see below)
+assets/unused       images from the original that it never used
+reference/main.py   the original code (for reference, unchanged)
+```
+
+### License
+MIT (`LICENSE`), except `assets/fonts/freesansbold.ttf`, which is GNU GPL and not covered by the MIT license (see `assets/fonts/README.md`).
