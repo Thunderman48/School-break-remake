@@ -7,6 +7,7 @@ export const SCREEN_H = 864;
 const IMAGE_FILES = {
   // UI
   title_screen: 'assets/ui/title_screen.png',
+  respawn_box: 'assets/ui/respawn_box.png',
   // Backgrounds
   stage_1: 'assets/backgrounds/stage_1.png',
   stage_2: 'assets/backgrounds/stage_2.png',

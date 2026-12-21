@@ -71,6 +71,22 @@ export const LASER_FIRST_DELAY = 1500; // ms before the first laser
 export const LASER_COOLDOWN = 700; // ms between lasers
 export const LASER_DURATION = 400; // ms each laser stays on
 
+// Respawn boxes (new in the remake). After dying, and at the start of the game,
+// the stage waits with everything frozen until the mouse is inside the box.
+// The box image is shown at the size it has in the cutscenes (1536 / 1382 scale).
+// Top-left corners; each box sits at the stage's entrance, i.e. under the
+// previous stage's exit. Stage 1 uses the top-left corner, where the
+// continue button that starts the game is.
+export const RESPAWN_BOX_SIZE = [141, 146];
+export const RESPAWN_BOXES = {
+  1: [10, 10],
+  2: [1205, 708],
+  3: [87, 10],
+  4: [10, 684],
+  5: [1215, 10],
+  6: [354, 10],
+};
+
 // Where each stage's exit is and where it leads.
 // A destination that is not a stage number (99, 100) ends that part of the game.
 export const STAGE_GOALS = {

@@ -166,6 +166,11 @@ function createGame(img) {
   };
   const hatchOpen = scaleImage(img.hatch_open, 290, 292);
   const bigLaser = scaleImage(img.big_laser, SCREEN_W, 170);
+  const respawnBox = scaleImage(img.respawn_box, S.RESPAWN_BOX_SIZE[0], S.RESPAWN_BOX_SIZE[1]);
+  const respawnBoxes = {};
+  for (const [stage, [x, y]] of Object.entries(S.RESPAWN_BOXES)) {
+    respawnBoxes[stage] = new Rect(x, y, S.RESPAWN_BOX_SIZE[0], S.RESPAWN_BOX_SIZE[1]);
+  }
 
   // --- Level objects ---
   const placed = (spr, pos, deathImage) => ({
@@ -235,6 +240,9 @@ function createGame(img) {
   let laserIndex = 0;
 
   let gameOverImage = deathHit;
+  // Respawn box: while waiting, the stage is frozen until the mouse enters the box.
+  let waitingForSpawn = false;
+  let waitStart = 0;
   let creditRenders = [];
 
   // --- Helpers ---
@@ -263,6 +271,15 @@ function createGame(img) {
     laserState = 'idle';
     laserIndex = 0;
     fadeAlpha = 0;
+    waitingForSpawn = false;
+  }
+
+  // Freeze the stage (enemies, lasers, timer) until the mouse is in the stage's respawn box.
+  function beginSpawnWait() {
+    if (respawnBoxes[currentStage]) {
+      waitingForSpawn = true;
+      waitStart = getTicks();
+    }
   }
 
   function startCreditsRoll() {
@@ -287,10 +304,12 @@ function createGame(img) {
       laserIndex = 0;
     }
     gameState = 'game';
+    beginSpawnWait();
   }
 
   function goToTitle() {
     gameState = 'start_menu';
+    waitingForSpawn = false;
     creditRenders = [];
   }
 
@@ -314,6 +333,7 @@ function createGame(img) {
         } else {
           gameState = 'game';
           startTime = getTicks();
+          beginSpawnWait();
         }
       }
     } else if (gameState === 'credits') {
@@ -335,6 +355,17 @@ function createGame(img) {
 
   // --- Game logic (only while playing) ---
   function updateGame() {
+    if (waitingForSpawn) {
+      if (!respawnBoxes[currentStage].collidepoint(mouse.x, mouse.y)) return;
+      // In the box: reset the enemies and unfreeze. The timer and laser
+      // countdown skip the time spent waiting.
+      resetObstacles();
+      const waited = getTicks() - waitStart;
+      startTime += waited;
+      laserTimer += waited;
+      waitingForSpawn = false;
+    }
+
     for (const obstacle of movingObstacles[currentStage] || []) obstacle.update();
 
     for (const obstacle of specialObstacles[currentStage] || []) {
@@ -569,6 +600,14 @@ function createGame(img) {
         gameState = 'start_menu';
         creditRenders = [];
       }
+    } else if (gameState === 'game' && waitingForSpawn) {
+      // Frozen stage with the respawn box; the normal cursor shows where the mouse is.
+      setMouseVisible(true);
+      drawStageBase();
+      for (const obstacle of specialObstacles[currentStage] || []) obstacle.draw(ctx);
+      const box = respawnBoxes[currentStage];
+      ctx.drawImage(respawnBox, box.x, box.y);
+      // The timer is hidden on the respawn screen.
     } else if (gameState === 'game') {
       setMouseVisible(false);
       drawStageBase();
