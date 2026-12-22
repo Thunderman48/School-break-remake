@@ -8,6 +8,8 @@ const IMAGE_FILES = {
   // UI
   title_screen: 'assets/ui/title_screen.png',
   respawn_box: 'assets/ui/respawn_box.png',
+  cursor: 'assets/ui/cursor.png',
+  cursor_click: 'assets/ui/cursor_click.png',
   // Backgrounds
   stage_1: 'assets/backgrounds/stage_1.png',
   stage_2: 'assets/backgrounds/stage_2.png',
@@ -66,6 +68,9 @@ const IMAGE_FILES = {
 
 export const FONT_FAMILY = 'FreeSansBold';
 const FONT_FILE = 'assets/fonts/freesansbold.ttf';
+// Korean text (pause message): Gaegu Bold, cut down to the letters the game uses.
+export const KOREAN_FONT_FAMILY = 'Gaegu';
+const KOREAN_FONT_FILE = 'assets/fonts/gaegu_bold_subset.ttf';
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -78,15 +83,18 @@ function loadImage(src) {
 
 export async function loadAssets(onProgress) {
   const names = Object.keys(IMAGE_FILES);
-  const total = names.length + 1;
+  const total = names.length + 2;
   let done = 0;
   const tick = () => onProgress && onProgress(++done, total);
 
   const fontFace = new FontFace(FONT_FAMILY, `url(${FONT_FILE})`);
-  const fontPromise = fontFace.load().then((face) => {
-    document.fonts.add(face);
+  const fontPromise = Promise.all([
+    fontFace,
+    new FontFace(KOREAN_FONT_FAMILY, `url(${KOREAN_FONT_FILE})`),
+  ].map((face) => face.load().then((loaded) => {
+    document.fonts.add(loaded);
     tick();
-  });
+  })));
 
   const images = {};
   await Promise.all(names.map(async (name) => {

@@ -1,7 +1,7 @@
 // SchoolBreak web version: a port of the original pygame main.py.
 // The game runs at a fixed 60 updates per second, like clock.tick(60) in the original.
 import {
-  SCREEN_W, SCREEN_H, FONT_FAMILY,
+  SCREEN_W, SCREEN_H, FONT_FAMILY, KOREAN_FONT_FAMILY,
   loadAssets, screenImage, scaleImage, sprite,
 } from './assets.js';
 import { Rect, pointInTriangle } from './geometry.js';
@@ -26,6 +26,16 @@ const FADE_SPEED = 5;
 const PLAYER_W = 100;
 const PLAYER_H = 140;
 
+// Pause screen (after ESC releases the mouse lock during a stage).
+const PAUSE_TEXT = '클릭하여 계속';
+const PAUSE_FONT = { family: KOREAN_FONT_FAMILY, size: 82, height: 82, ascent: 66 };
+const PAUSE_DIM = 128; // 0-255: how dark the stage gets behind the message
+
+// The game's own cursor (hand-drawn arrow from the respawn box art).
+const CURSOR_HEIGHT_PX = 32; // on-screen height
+const CURSOR_TIP = [1, 1]; // arrow tip inside cursor.png
+const CURSOR_CLICK_OFFSET = [16, 20]; // where cursor.png sits inside cursor_click.png
+
 const rect = (r) => new Rect(r[0], r[1], r[2], r[3]);
 
 // ---------------------------------------------------------------------------
@@ -33,7 +43,7 @@ const rect = (r) => new Rect(r[0], r[1], r[2], r[3]);
 // ---------------------------------------------------------------------------
 
 function drawText(text, font, color, x, top, align) {
-  ctx.font = `${font.size}px ${FONT_FAMILY}`;
+  ctx.font = `${font.size}px ${font.family || FONT_FAMILY}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
@@ -68,32 +78,91 @@ function drawFade(alpha) {
 // Input: the player is wherever the mouse (or finger) is.
 // ---------------------------------------------------------------------------
 
-const mouse = { x: 0, y: 0, visible: true };
+const mouse = {
+  x: 0, // player position in game pixels (whole numbers)
+  y: 0,
+  fx: 0, // exact position while the mouse is locked
+  fy: 0,
+  visible: true, // cursor shown (menus) or hidden (playing)
+  held: false, // mouse button held down (click cursor animation)
+  hold: false, // ignore movement (game paused because the lock was released)
+};
 const clickQueue = [];
+const lockEvents = []; // 'locked' / 'unlocked', handled by the game each frame
 let escapePressed = false;
+
+// Mouse lock (Pointer Lock API): the real cursor is captured inside the game so it
+// can't leave the game area. Browsers always release it on ESC. Touch has no lock.
+const lockSupported = 'requestPointerLock' in canvas;
+let locked = false;
+let lastUnlockTime = -Infinity;
+
+function clampToGame(x, y) {
+  return [Math.min(SCREEN_W - 1, Math.max(0, x)), Math.min(SCREEN_H - 1, Math.max(0, y))];
+}
 
 function toGameCoords(event) {
   const box = canvas.getBoundingClientRect();
   const x = Math.floor((event.clientX - box.left) * SCREEN_W / box.width);
   const y = Math.floor((event.clientY - box.top) * SCREEN_H / box.height);
-  return [Math.min(SCREEN_W - 1, Math.max(0, x)), Math.min(SCREEN_H - 1, Math.max(0, y))];
+  return clampToGame(x, y);
+}
+
+function setMouse(x, y) {
+  [mouse.fx, mouse.fy] = clampToGame(x, y);
+  mouse.x = Math.floor(mouse.fx);
+  mouse.y = Math.floor(mouse.fy);
+}
+
+function requestLock() {
+  if (!lockSupported || locked) return;
+  try {
+    const result = canvas.requestPointerLock();
+    if (result && result.catch) result.catch(() => {});
+  } catch (error) {
+    // Lock refused (e.g. asked again too soon after ESC); the next click tries again.
+  }
 }
 
 window.addEventListener('pointermove', (event) => {
-  [mouse.x, mouse.y] = toGameCoords(event);
+  if (locked) {
+    // Locked: move by the mouse's movement, scaled so it matches the normal cursor on screen.
+    const box = canvas.getBoundingClientRect();
+    setMouse(mouse.fx + event.movementX * SCREEN_W / box.width,
+      mouse.fy + event.movementY * SCREEN_H / box.height);
+  } else if (!mouse.hold) {
+    setMouse(...toGameCoords(event));
+  }
 });
 
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
-  const pos = toGameCoords(event);
-  [mouse.x, mouse.y] = pos;
-  clickQueue.push(pos);
+  if (!locked) {
+    if (!mouse.hold) setMouse(...toGameCoords(event));
+    if (event.pointerType === 'mouse') requestLock();
+  }
+  mouse.held = true;
+  clickQueue.push([mouse.x, mouse.y]);
+});
+
+window.addEventListener('pointerup', () => { mouse.held = false; });
+window.addEventListener('pointercancel', () => { mouse.held = false; });
+
+document.addEventListener('pointerlockchange', () => {
+  const nowLocked = document.pointerLockElement === canvas;
+  if (nowLocked === locked) return;
+  locked = nowLocked;
+  if (!locked) lastUnlockTime = performance.now();
+  lockEvents.push(locked ? 'locked' : 'unlocked');
 });
 
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') escapePressed = true;
+  if (event.key !== 'Escape') return;
+  // The ESC that releases the lock only releases the lock.
+  if (locked || performance.now() - lastUnlockTime < 300) return;
+  escapePressed = true;
 });
 
 function setMouseVisible(visible) {
@@ -243,6 +312,11 @@ function createGame(img) {
   // Respawn box: while waiting, the stage is frozen until the mouse enters the box.
   let waitingForSpawn = false;
   let waitStart = 0;
+  // Pause: the mouse lock was released (ESC) during a stage.
+  let paused = false;
+  let pauseStart = 0;
+  // Last frame's player position, for the path check (null = no path this frame).
+  let prevPlayerPos = null;
   let creditRenders = [];
 
   // --- Helpers ---
@@ -272,6 +346,27 @@ function createGame(img) {
     laserIndex = 0;
     fadeAlpha = 0;
     waitingForSpawn = false;
+    endPause();
+  }
+
+  function endPause() {
+    paused = false;
+    mouse.hold = false;
+  }
+
+  function handleLockEvent(event) {
+    if (event === 'unlocked' && gameState === 'game' && !paused) {
+      paused = true;
+      pauseStart = getTicks();
+      mouse.hold = true; // the player stays where it was
+    } else if (event === 'locked' && paused) {
+      // Resume where we left off; timers skip the paused time.
+      const pausedFor = getTicks() - pauseStart;
+      startTime += pausedFor;
+      laserTimer += pausedFor;
+      waitStart += pausedFor;
+      endPause();
+    }
   }
 
   // Freeze the stage (enemies, lasers, timer) until the mouse is in the stage's respawn box.
@@ -310,6 +405,7 @@ function createGame(img) {
   function goToTitle() {
     gameState = 'start_menu';
     waitingForSpawn = false;
+    endPause();
     creditRenders = [];
   }
 
@@ -353,8 +449,56 @@ function createGame(img) {
     }
   }
 
+  // --- Path check helpers ---
+  function playerRectAt([x, y]) {
+    const r = new Rect(0, 0, PLAYER_W, PLAYER_H);
+    r.setCenter(x, y);
+    return r;
+  }
+
+  // Every whole-pixel position on the line from `from` to `to` (not including `from`).
+  function pathPositions(from, to) {
+    if (!from) return [to];
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    if (steps === 0) return [to];
+    const points = [];
+    for (let i = 1; i <= steps; i++) {
+      points.push([Math.round(from[0] + dx * i / steps), Math.round(from[1] + dy * i / steps)]);
+    }
+    return points;
+  }
+
+  // The death screen for whatever the player would touch at `pos`, or null.
+  // Same checks and order as the original: lasers, stairs, objects, students, other enemies.
+  function hazardAt(pos) {
+    const rect = playerRectAt(pos);
+    if (currentStage === 6 && laserState === 'firing' && laserIndex < laserZones.length &&
+        rect.colliderect(laserZones[laserIndex])) return deathExplode;
+    if (currentStage === 3) {
+      for (const [v1, v2, v3] of S.STAGE_3_FALL_TRIANGLES) {
+        if (pointInTriangle(pos, v1, v2, v3)) return deathFall;
+      }
+    }
+    const touches = (other) => playerSprite.mask.overlap(
+      other.sprite.mask, other.rect.x - rect.x, other.rect.y - rect.y,
+    );
+    for (const obstacle of stageObstacles[currentStage] || []) {
+      if (touches(obstacle)) return obstacle.deathImage;
+    }
+    for (const obstacle of movingObstacles[currentStage] || []) {
+      if (touches(obstacle)) return deathHit;
+    }
+    for (const obstacle of specialObstacles[currentStage] || []) {
+      if (touches(obstacle)) return obstacle instanceof SpiderBot ? deathExplode : deathHit;
+    }
+    return null;
+  }
+
   // --- Game logic (only while playing) ---
   function updateGame() {
+    if (paused) return;
     if (waitingForSpawn) {
       if (!respawnBoxes[currentStage].collidepoint(mouse.x, mouse.y)) return;
       // In the box: reset the enemies and unfreeze. The timer and laser
@@ -364,6 +508,7 @@ function createGame(img) {
       startTime += waited;
       laserTimer += waited;
       waitingForSpawn = false;
+      prevPlayerPos = null; // the player appears in the box: no path from before
     }
 
     for (const obstacle of movingObstacles[currentStage] || []) obstacle.update();
@@ -405,8 +550,14 @@ function createGame(img) {
     playerRect = new Rect(0, 0, PLAYER_W, PLAYER_H);
     playerRect.setCenter(playerPos[0], playerPos[1]);
 
+    // Path check: test every position on the straight line from last frame's
+    // spot to this one, so fast moves, lag and touch jumps can't skip anything.
+    const path = pathPositions(prevPlayerPos, playerPos);
+    prevPlayerPos = playerPos;
+
     if (currentStage === 6) {
-      if (playerRect.colliderect(stage6HatchTrigger)) stage6HatchTriggered = true;
+      // Passing over the hatch button counts.
+      if (path.some((p) => playerRectAt(p).colliderect(stage6HatchTrigger))) stage6HatchTriggered = true;
 
       if (laserIndex < laserZones.length) {
         const now = getTicks();
@@ -422,63 +573,31 @@ function createGame(img) {
           laserIndex += 1;
         }
       }
-
-      if (laserState === 'firing' && laserIndex < laserZones.length) {
-        if (playerRect.colliderect(laserZones[laserIndex])) {
-          gameOverImage = deathExplode;
-          gameState = 'game_over';
-        }
-      }
     }
 
     if (currentStage === 5) {
+      // Passing over the floor switch counts.
       const a = S.STAGE_5_SWITCH_AREA;
-      if (playerPos[0] >= a.minX && playerPos[0] <= a.maxX && playerPos[1] >= a.minY && playerPos[1] <= a.maxY) {
+      if (path.some(([x, y]) => x >= a.minX && x <= a.maxX && y >= a.minY && y <= a.maxY)) {
         stageBackgrounds[5] = stage5TriggeredBackground;
       }
     }
 
-    if (currentStage === 3) {
-      for (const [v1, v2, v3] of S.STAGE_3_FALL_TRIANGLES) {
-        if (pointInTriangle(playerPos, v1, v2, v3)) {
-          gameOverImage = deathFall;
-          gameState = 'game_over';
-          break;
-        }
+    // Passing over the trigger counts. (The end position is left out: like the
+    // original, standing on the trigger is picked up at the start of the next frame.)
+    if (currentStage === 3 && path.slice(0, -1).some((p) => playerRectAt(p).colliderect(stage3Trigger))) {
+      for (const obstacle of specialObstacles[3]) {
+        if (obstacle instanceof TriggeredStudent) obstacle.trigger();
       }
     }
 
-    const overlaps = (other) => playerSprite.mask.overlap(
-      other.sprite.mask, other.rect.x - playerRect.x, other.rect.y - playerRect.y,
-    );
-
-    if (gameState !== 'game_over') {
-      for (const obstacle of stageObstacles[currentStage] || []) {
-        if (overlaps(obstacle)) {
-          gameOverImage = obstacle.deathImage;
-          gameState = 'game_over';
-          break;
-        }
-      }
-    }
-
-    if (gameState !== 'game_over') {
-      for (const obstacle of movingObstacles[currentStage] || []) {
-        if (overlaps(obstacle)) {
-          gameOverImage = deathHit;
-          gameState = 'game_over';
-          break;
-        }
-      }
-    }
-
-    if (gameState !== 'game_over') {
-      for (const obstacle of specialObstacles[currentStage] || []) {
-        if (overlaps(obstacle)) {
-          gameOverImage = obstacle instanceof SpiderBot ? deathExplode : deathHit;
-          gameState = 'game_over';
-          break;
-        }
+    // Hazards: the first one touched anywhere along the path ends the run.
+    for (const p of path) {
+      const deathImage = hazardAt(p);
+      if (deathImage) {
+        gameOverImage = deathImage;
+        gameState = 'game_over';
+        break;
       }
     }
 
@@ -600,40 +719,75 @@ function createGame(img) {
         gameState = 'start_menu';
         creditRenders = [];
       }
-    } else if (gameState === 'game' && waitingForSpawn) {
-      // Frozen stage with the respawn box; the normal cursor shows where the mouse is.
+    } else if (gameState === 'game') {
+      drawPlayScene();
+      if (paused) {
+        // Paused after ESC: dimmed stage and a message.
+        drawFade(PAUSE_DIM);
+        drawTextCentered(PAUSE_TEXT, PAUSE_FONT, WHITE, SCREEN_W / 2, SCREEN_H / 2);
+      }
+    }
+
+    // While the mouse is locked the real cursor is hidden, so draw the game's own.
+    if (locked && mouse.visible) drawCursor();
+  }
+
+  function drawCursor() {
+    // About 32 screen pixels tall, whatever the window size.
+    const box = canvas.getBoundingClientRect();
+    const k = (CURSOR_HEIGHT_PX * SCREEN_H / box.height) / img.cursor.naturalHeight;
+    const x = mouse.x - CURSOR_TIP[0] * k;
+    const y = mouse.y - CURSOR_TIP[1] * k;
+    ctx.imageSmoothingEnabled = true;
+    if (mouse.held) {
+      ctx.drawImage(img.cursor_click, x - CURSOR_CLICK_OFFSET[0] * k, y - CURSOR_CLICK_OFFSET[1] * k,
+        img.cursor_click.naturalWidth * k, img.cursor_click.naturalHeight * k);
+    } else {
+      ctx.drawImage(img.cursor, x, y, img.cursor.naturalWidth * k, img.cursor.naturalHeight * k);
+    }
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  function drawPlayScene() {
+    if (waitingForSpawn) {
+      // Frozen stage with the respawn box; the cursor shows where the mouse is.
       setMouseVisible(true);
       drawStageBase();
       for (const obstacle of specialObstacles[currentStage] || []) obstacle.draw(ctx);
       const box = respawnBoxes[currentStage];
       ctx.drawImage(respawnBox, box.x, box.y);
       // The timer is hidden on the respawn screen.
-    } else if (gameState === 'game') {
-      setMouseVisible(false);
-      drawStageBase();
-      for (const obstacle of specialObstacles[currentStage] || []) obstacle.draw(ctx);
-
-      if (currentStage === 6 && stage6HatchTriggered) {
-        ctx.drawImage(hatchOpen, S.STAGE_6_HATCH_POS[0], S.STAGE_6_HATCH_POS[1]);
-      }
-      if (currentStage === 6 && laserState === 'firing' && laserIndex < laserZones.length) {
-        const zone = laserZones[laserIndex];
-        ctx.drawImage(bigLaser, zone.x, zone.y);
-      }
-
-      drawText(formatTime(getTicks() - startTime), TIMER_FONT, BLACK, 20, 20, 'left');
-      ctx.drawImage(playerSprite.image, playerRect.x, playerRect.y);
+      return;
     }
+    // Paused: show the normal cursor so the player can click to continue.
+    setMouseVisible(paused);
+    drawStageBase();
+    for (const obstacle of specialObstacles[currentStage] || []) obstacle.draw(ctx);
+
+    if (currentStage === 6 && stage6HatchTriggered) {
+      ctx.drawImage(hatchOpen, S.STAGE_6_HATCH_POS[0], S.STAGE_6_HATCH_POS[1]);
+    }
+    if (currentStage === 6 && laserState === 'firing' && laserIndex < laserZones.length) {
+      const zone = laserZones[laserIndex];
+      ctx.drawImage(bigLaser, zone.x, zone.y);
+    }
+
+    if (!paused) drawText(formatTime(getTicks() - startTime), TIMER_FONT, BLACK, 20, 20, 'left');
+    ctx.drawImage(playerSprite.image, playerRect.x, playerRect.y);
   }
 
   // One pass of the original's main loop: events, game logic, drawing.
   function frame() {
+    const stateBefore = gameState;
+    while (lockEvents.length) handleLockEvent(lockEvents.shift());
     if (escapePressed) {
       escapePressed = false;
       // ESC returns to the title screen on the web (the original closed the game).
       goToTitle();
     }
     while (clickQueue.length) handleClick(clickQueue.shift());
+    // Coming into a stage from another screen: no path from the old position.
+    if (gameState === 'game' && stateBefore !== 'game') prevPlayerPos = null;
     if (gameState === 'game') updateGame();
     draw();
   }
