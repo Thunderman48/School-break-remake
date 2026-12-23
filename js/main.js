@@ -31,6 +31,9 @@ const PAUSE_TEXT = '클릭하여 계속';
 const PAUSE_FONT = { family: KOREAN_FONT_FAMILY, size: 82, height: 82, ascent: 66 };
 const PAUSE_DIM = 128; // 0-255: how dark the stage gets behind the message
 
+// Respawn screen: how dark the stage gets behind the respawn box (0-255; 179 = 70%).
+const RESPAWN_DIM = 179;
+
 // The game's own cursor (hand-drawn arrow from the respawn box art).
 const CURSOR_HEIGHT_PX = 32; // on-screen height
 const CURSOR_TIP = [1, 1]; // arrow tip inside cursor.png
@@ -754,6 +757,8 @@ function createGame(img) {
       setMouseVisible(true);
       drawStageBase();
       for (const obstacle of specialObstacles[currentStage] || []) obstacle.draw(ctx);
+      // Darken everything but the box so it stands out.
+      drawFade(RESPAWN_DIM);
       const box = respawnBoxes[currentStage];
       ctx.drawImage(respawnBox, box.x, box.y);
       // The timer is hidden on the respawn screen.
